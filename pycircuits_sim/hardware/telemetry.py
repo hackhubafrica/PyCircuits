@@ -22,12 +22,32 @@ def parse_telemetry_line(line: bytes | str) -> dict[str, Any]:
         if not isinstance(message.get("message"), str):
             raise ValueError("Firmware error message is missing its text.")
         return message
+    if message_type == "input_ack":
+        timestamp = message.get("timestamp_us")
+        value = message.get("value")
+        if (
+            isinstance(timestamp, bool)
+            or not isinstance(timestamp, int)
+            or not 0 <= timestamp <= 0xFFFFFFFF
+        ):
+            raise ValueError(
+                "Input acknowledgement timestamp_us must be a uint32 integer."
+            )
+        if isinstance(value, bool) or not isinstance(value, (int, float)):
+            raise ValueError("Input acknowledgement value must be numeric.")
+        if not math.isfinite(value):
+            raise ValueError("Input acknowledgement value must be finite.")
+        return message
     if message_type != "telemetry":
         raise ValueError(f"Unexpected firmware message type: {message_type!r}.")
 
     timestamp = message.get("timestamp_us")
-    if isinstance(timestamp, bool) or not isinstance(timestamp, int) or timestamp < 0:
-        raise ValueError("Telemetry timestamp_us must be a non-negative integer.")
+    if (
+        isinstance(timestamp, bool)
+        or not isinstance(timestamp, int)
+        or not 0 <= timestamp <= 0xFFFFFFFF
+    ):
+        raise ValueError("Telemetry timestamp_us must be a uint32 integer.")
     for field in ("input", "output"):
         value = message.get(field)
         if isinstance(value, bool) or not isinstance(value, (int, float)):

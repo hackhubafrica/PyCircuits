@@ -31,12 +31,12 @@ print(f"D: {D.shape if D is not None else 'None'}\n")
 
 # --- 3. Convert to Transfer Function & Print ---
 if A is not None:
-    num, den = signal.ss2tf(A, B, C, D)
-    num_siso = np.squeeze(num)
+    # num, den = signal.ss2tf(A, B, C, D)
+    # num_siso = np.squeeze(num)
 
-    print("--- Transfer Function Representation ---")
-    print(f"Numerator coefficients:   {num_siso}")
-    print(f"Denominator coefficients: {den}\n")
+    # print("--- Transfer Function Representation ---")
+    # print(f"Numerator coefficients:   {num_siso}")
+    # print(f"Denominator coefficients: {den}\n")
 
     # --- 4. Simulation with Custom Duration & Steps ---
     print("--- Running SciPy Simulation ---")

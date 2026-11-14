@@ -115,7 +115,7 @@ def _control_margins(
         return None
     gm_value = _finite(gm)
     gm_db = _finite(20.0 * math.log10(gm_value)) if gm_value is not None and gm_value > 0 else None
-    return gm_value, gm_db, _finite(pm), _finite(wcg), _finite(wcp)
+    return gm_value, gm_db, _finite(pm), _finite(wcp), _finite(wcg)
 
 
 def bode_margins(

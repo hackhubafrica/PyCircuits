@@ -1,0 +1,4 @@
+{"type":"telemetry","timestamp_us":100000,"input":1.0,"output":0.864664716,"mode":"virtual","states":[0.864664716]}
+{"type":"telemetry","timestamp_us":200000,"input":1.0,"output":0.981684361,"mode":"virtual","states":[0.981684361]}
+{"type":"telemetry","timestamp_us":300000,"input":1.0,"output":0.997521248,"mode":"virtual","states":[0.997521248]}
+{"type":"telemetry","timestamp_us":400000,"input":1.0,"output":0.999664537,"mode":"virtual","states":[0.999664537]}

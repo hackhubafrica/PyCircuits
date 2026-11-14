@@ -1,7 +1,7 @@
 from modelica_parser import parse_linearized_model
 
 # --- Execution ---
-mo_file_path = 'linearized_model.mo'
+mo_file_path = 'MassSpringDamperPlant.mo'
 A, B, C, D = parse_linearized_model(mo_file_path)
 
 print("--- Extracted State-Space Matrices ---")

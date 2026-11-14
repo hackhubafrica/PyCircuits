@@ -45,8 +45,31 @@ runner.send_input(1.25)  # virtual mode only
 runner.stop()
 ```
 
-Install the optional serial dependency with
-`python -m pip install -e ".[hardware]"`. Or monitor using
+In virtual mode, each accepted `set_input` command is followed by a device
+acknowledgement:
+
+```json
+{"type":"input_ack","timestamp_us":1234,"value":1.25}
+```
+
+The timestamp is captured on the ESP32 when it applies the new virtual input.
+This acknowledgement lets the host align scheduled inputs with the actual
+firmware timeline. It is not emitted for real-I/O mode.
+
+## Capture and compare
+
+Use the workflow's `hil-compare` command to capture a board or replay a saved
+capture, compare telemetry against host RK4, and write raw JSONL, CSV, PNG,
+and JSON summary artifacts. Install `pyserial` first with
+`python -m pip install -e ".[hardware]"`. The complete CLI examples and the
+sequence-file format are in [HIL.md](HIL.md).
+
+Replay-only results are explicitly labeled and must not be reported as
+physical ESP32 validation. Serial captures exercise the board's virtual-plant
+firmware only; they do not validate external sensors, controllers, actuators,
+or real-I/O behavior.
+
+Monitor using
 `python -m OpenModelicaFiles.modelica_workflow monitor --port /dev/ttyUSB0`.
 The helper validates message types and finite numeric fields and reports
 malformed lines through `on_message` as an error object.

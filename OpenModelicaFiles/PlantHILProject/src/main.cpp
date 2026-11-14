@@ -92,6 +92,12 @@ static void sendError(const char *message) {
   Serial.println("\"}");
 }
 
+static void sendInputAcknowledgement(float value) {
+  Serial.printf(
+      "{\"type\":\"input_ack\",\"timestamp_us\":%lu,\"value\":%.7g}\n",
+      static_cast<unsigned long>(micros()), value);
+}
+
 static void sendTelemetry(uint32_t timestampUs, float input, float output) {
   Serial.printf(
       "{\"type\":\"telemetry\",\"timestamp_us\":%lu,\"input\":%.7g,"
@@ -134,6 +140,7 @@ static void handleCommand(const char *line) {
     return;
   }
   virtualInput = parsed;
+  sendInputAcknowledgement(parsed);
 #else
   (void)line;
 #endif

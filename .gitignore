@@ -16,9 +16,24 @@ frontend/dist/
 OpenModelicaFiles/venv/
 OpenModelicaFiles/lin_build/
 OpenModelicaFiles/plant_build/
+OpenModelicaFiles/*_Build/
+OpenModelicaFiles/*_Compile/
 OpenModelicaFiles/PlantHILProject/.pio/
 OpenModelicaFiles/PlantHILProject/.pioenvs/
+OpenModelicaFiles/PlantHILProject/src/plant_model.h
+OpenModelicaFiles/PlantHILProject/src/firmware_config.h
+OpenModelicaFiles/PlantHILProject/src/*.c
 OpenModelicaFiles/*.mo~
+OpenModelicaFiles/Tests/*.c
+OpenModelicaFiles/Tests/*.h
+OpenModelicaFiles/Tests/*.o
+OpenModelicaFiles/Tests/*.makefile
+OpenModelicaFiles/Tests/*.mat
+OpenModelicaFiles/Tests/*.log
+OpenModelicaFiles/Tests/*.libs
+OpenModelicaFiles/Tests/*_info.json
+OpenModelicaFiles/Tests/*_external_functions.json
+OpenModelicaFiles/Tests/*_init.xml
 
 # Simulation outputs
 outputs/

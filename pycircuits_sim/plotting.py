@@ -393,6 +393,7 @@ def plot_root_locus(
     axis.set_ylabel("Imaginary part")
     axis.grid(True, alpha=0.25)
     axis.legend(loc="best", fontsize=8)
+    return _analysis_output(figure, output_path, show, "Root locus")
 
 def plot_filter(
     result: FilterDesignResult,

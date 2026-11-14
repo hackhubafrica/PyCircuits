@@ -268,7 +268,11 @@ class ControlFastPathTests(unittest.TestCase):
         _, pm, _, wcp = control.margin(system)
         margins = bode_margins(KNOWN)
         self.assertAlmostEqual(margins.phase_margin_deg, float(pm), delta=0.5)
-        self.assertAlmostEqual(margins.gain_crossover_rad_s, float(wcp), rel=0.02)
+        self.assertAlmostEqual(
+            margins.gain_crossover_rad_s,
+            float(wcp),
+            delta=0.02 * abs(float(wcp)),
+        )
 
 
 if __name__ == "__main__":

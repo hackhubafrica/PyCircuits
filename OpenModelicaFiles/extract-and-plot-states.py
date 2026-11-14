@@ -27,17 +27,17 @@ print(f"D: {D.shape if D is not None else 'None'}\n")
 
 # --- 3. Convert to Transfer Function & Print Cleanly ---
 if A is not None:
-    num, den = signal.ss2tf(A, B, C, D)
-    num_siso = np.squeeze(num)
+    # num, den = signal.ss2tf(A, B, C, D)
+    # num_siso = np.squeeze(num)
 
-    print("--- Transfer Function Representation ---")
-    print(f"Numerator coefficients:   {np.round(num_siso, 2)}")
-    print(f"Denominator coefficients: {np.round(den, 2)}\n")
+    # print("--- Transfer Function Representation ---")
+    # print(f"Numerator coefficients:   {np.round(num_siso, 2)}")
+    # print(f"Denominator coefficients: {np.round(den, 2)}\n")
 
     # --- 4. Simulate State Trajectories via lsim (Linear Simulation) ---
     print("--- Running SciPy State Simulation ---")
     stop_time = 20.0
-    num_points = 1000
+    num_points = 500
     t_custom = np.linspace(0, stop_time, num_points)
 
     # Create a step input vector (1s for all time points)

@@ -3,8 +3,9 @@
 Physical modeling and hardware-in-the-loop (HIL) deployment layer for PyCircuits.
 
 This folder contains Modelica source files (`.mo`), OpenModelica analysis
-scripts, a Python-to-ESP32 workflow, PlatformIO firmware, and generated build
-artifacts.
+scripts, a Python-to-ESP32 workflow, and the reusable PlatformIO firmware
+template. Generated products are isolated under the Git-ignored
+`outputs/modelica/<plant>-<id>/` directory.
 
 ## What's inside
 
@@ -13,8 +14,8 @@ artifacts.
 | `plant.mo` | First-order continuous plant model (RC-style low-pass) |
 | `RCCircuit.mo` / `RCCircuit.mos` | Resistor-capacitor circuit model + OpenModelica script |
 | `linearized_model.mo` | 4-state mass-spring-damper with PID (linearized state-space) |
-| `compile-plant.py` | Compile Modelica plant → C, organize artifacts into `plant_build/`, sync to PlatformIO |
-| `define_plant_model.py` | Linearize Modelica model → organize artifacts into `lin_build/` |
+| `compile-and-build-plant.py` | Compatibility entry point for isolated OpenModelica `buildModel()` |
+| `lineariza-to-sstf.py` | Compatibility entry point for isolated OpenModelica linearization |
 | `dynamic_model.py` | Closed-loop PID step-response simulation in Python (SciPy) |
 | `dynamic_main_model.py` | Parse `linearized_model.mo` matrices, convert to TF, simulate |
 | `extract_params.py` | Extract state-space matrices from `.mo`, simulate via `lsim` |
@@ -25,11 +26,8 @@ artifacts.
 | `modelica_parser.py` | Shared parser: `parse_linearized_model()` used by all scripts above |
 | `modelica_workflow.py` | Linearize, validate, simulate, and deploy supported SISO `.mo` models; monitor ESP32 telemetry |
 | `esp32_demo.mo` | Deployable one-state state-space example |
-| `PlantHILProject/` | PlatformIO ESP32 firmware project for HIL deployment |
+| `PlantHILProject/` | Checked-in PlatformIO firmware template; per-plant copies are built under `outputs/` |
 | `ESP32HILProject/` | Older PlatformIO scaffold; not used by the current workflow |
-| `plant_build/` | Generated C/headers/objects from OpenModelica compilation |
-| `lin_build/` | Generated linearization artifacts |
-| `venv/` | Isolated Python environment with OMPython |
 
 ## Getting started
 
@@ -45,7 +43,8 @@ artifacts.
 python -m pip install -e ".[hardware]"
 ```
 
-OMPython is only needed by the legacy scripts that use `OMCSessionLocal`.
+The supported workflow calls the `omc` executable directly and does not
+require OMPython.
 
 ### Graphically model and deploy an ESP32 plant
 
@@ -73,12 +72,14 @@ For your OMEdit plant, first export its operating-point linearization:
 
 ```sh
 python -m OpenModelicaFiles.modelica_workflow linearize \
-  --model path/to/MyPlant.mo --model-class MyPlant \
-  --output outputs/MyPlant_linearized.mo
+  --model path/to/MyPlant.mo --model-class MyPlant
 ```
 
-Then use `outputs/MyPlant_linearized.mo` in the validate/simulate/deploy
-commands above.
+By default, the linearized export, raw OpenModelica run products, host
+simulation CSV, and PlatformIO build are stored in that source model's
+`outputs/modelica/<plant>-<id>/` directory. The command prints the exported
+`.mo` path; pass that path to validate/simulate/deploy. Explicit `--output`
+and `--project-dir` options remain available.
 
 Upload only when explicitly requested and after selecting the correct port:
 
@@ -97,13 +98,15 @@ external hardware safety independently.
 The workflow supports linearized, explicit state-space SISO models with 1–16
 states, not arbitrary Modelica DAEs or generated OpenModelica simulation C.
 That C may depend on the OpenModelica runtime and is not standalone ESP32
-firmware.
+firmware. Use `omc-build` when a desktop OpenModelica C build is desired; it
+keeps generated files in a separate per-model run directory.
 
-### Legacy desktop compilation
+### OpenModelica desktop compilation
 
-`compile-plant.py` and `define_plant_model.py` remain available for organizing
-OpenModelica desktop compilation/linearization artifacts. They are separate
-from the supported ESP32 workflow.
+`buildModel()` and `linearize()` produce different artifacts. For an isolated
+desktop C build, run `python -m OpenModelicaFiles.modelica_workflow omc-build
+--model path/to/MyPlant.mo --model-class MyPlant`. Its generated C uses the
+OpenModelica runtime and is not copied into the ESP32 firmware.
 
 ### Simulate in Python (no OpenModelica needed)
 
@@ -120,13 +123,10 @@ This loads the linearized state-space matrices from `linearized_model.mo` and pl
 ```sh
 python -m OpenModelicaFiles.modelica_workflow linearize \
   --model path/to/MyPlant.mo \
-  --model-class MyPlant \
-  --output outputs/MyPlant_linearized.mo
+  --model-class MyPlant
 ```
 
-This is the supported automated export. `define_plant_model.py` is a legacy
-artifact organizer with a historical model filename; use the workflow above
-for current OMEdit models.
+This is the supported automated state-space export for current OMEdit models.
 
 ## Architecture at a glance
 
@@ -164,7 +164,9 @@ JSON-lines telemetry → Python host
 | Build ESP32 firmware without upload | `python -m OpenModelicaFiles.modelica_workflow deploy --model OpenModelicaFiles/esp32_demo.mo` | [BUILD.md](BUILD.md) |
 | Flash firmware | Add `--upload --port /dev/ttyUSB0` to deploy command | [HIL.md](HIL.md) |
 | Stream ESP32 telemetry | `python -m OpenModelicaFiles.modelica_workflow monitor --port /dev/ttyUSB0` | [TELEMETRY.md](TELEMETRY.md) |
-| Compile desktop Modelica artifacts | `python OpenModelicaFiles/compile-plant.py` from its folder | [BUILD.md](BUILD.md) |
+| Capture and compare ESP32 virtual-plant telemetry | `python -m OpenModelicaFiles.modelica_workflow hil-compare --model OpenModelicaFiles/esp32_demo.mo --port /dev/ttyUSB0` | [HIL.md](HIL.md) |
+| Replay saved telemetry without a board | `python -m OpenModelicaFiles.modelica_workflow hil-compare --model OpenModelicaFiles/esp32_demo.mo --telemetry-file examples/hil_demo_telemetry.jsonl --expected-input 1` | [HIL.md](HIL.md) |
+| Compile desktop Modelica artifacts | `python -m OpenModelicaFiles.modelica_workflow omc-build --model path/to/Plant.mo --model-class Plant` | [BUILD.md](BUILD.md) |
 | Parse state-space matrices | `from modelica_parser import parse_linearized_model` | [modelica_parser.py](modelica_parser.py) |
 | Simulate closed-loop PID | `python dynamic_model.py` | — |
 | Model visually in OMEdit | Open `plant.mo` or create new model, run transient | [BUILD.md](BUILD.md) |
@@ -183,9 +185,8 @@ JSON-lines telemetry → Python host
 1. **Pick a model to start with:** `plant.mo` is the simplest (first-order RC plant). `RCCircuit.mo` is a resistor-capacitor circuit. `linearized_model.mo` is a 4-state mass-spring-damper with PID.
 2. **Use `modelica_workflow.py`** for the supported state-space → ESP32 path.
 3. **Run a Python simulation script** to see state-space analysis without touching OpenModelica.
-4. **When adding a new `.mo` model:** place it in `OpenModelicaFiles/`, add a compile script following `compile-plant.py`'s pattern, and update the table above.
-5. **Generated build artifacts** (`plant_build/`, `lin_build/`) are gitignored — don't commit them.
-6. **Simulation outputs** (`.csv`, `.png`) go in `outputs/` at the project root — also gitignored.
+4. **When adding a new `.mo` model:** keep the source in the project and use `modelica_workflow.py`; per-model outputs are generated under ignored `outputs/modelica/`.
+5. **Generated build artifacts** and simulation outputs are gitignored. Do not copy OpenModelica runtime C sources into the PlatformIO firmware template.
 
 ## Related project
 

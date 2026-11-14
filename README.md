@@ -155,19 +155,23 @@ workflow from the project root:
 ```sh
 python -m OpenModelicaFiles.modelica_workflow linearize \
   --model path/to/MyPlant.mo \
-  --model-class MyPlant \
-  --output outputs/MyPlant_linearized.mo
+  --model-class MyPlant
 python -m OpenModelicaFiles.modelica_workflow validate \
-  --model outputs/MyPlant_linearized.mo
+  --model outputs/modelica/<plant>-<id>/linearized/MyPlant_linearized.mo
 python -m OpenModelicaFiles.modelica_workflow simulate \
-  --model outputs/MyPlant_linearized.mo --output outputs/plant.csv
+  --model outputs/modelica/<plant>-<id>/linearized/MyPlant_linearized.mo
 python -m OpenModelicaFiles.modelica_workflow deploy \
-  --model outputs/MyPlant_linearized.mo --mode virtual
+  --model outputs/modelica/<plant>-<id>/linearized/MyPlant_linearized.mo \
+  --mode virtual
 ```
 
 The first command asks OpenModelica to linearize the saved OMEdit model and
 exports A/B/C/D and its initial state. The remaining commands validate,
-simulate, and build from that export. Flashing requires an explicit
+simulate, and build from that export. OpenModelica run artifacts, simulation
+CSV, generated headers, and PlatformIO build output go into an ignored,
+per-model folder under `outputs/modelica/`. `omc-build` is a separate optional
+desktop C build; its generated code uses the OpenModelica runtime and is not
+ESP32 firmware. Flashing requires an explicit
 `--upload --port PORT`; telemetry is
 available with `python -m OpenModelicaFiles.modelica_workflow monitor
 --port PORT`. Real-I/O mode requires configured ADC/PWM pins and ranges; its

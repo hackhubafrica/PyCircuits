@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import json
 import tempfile
 import unittest
 from pathlib import Path
@@ -13,10 +14,16 @@ from OpenModelicaFiles.modelica_parser import (
     parse_linearized_model,
 )
 from OpenModelicaFiles.modelica_workflow import (
+    StateSpacePlant,
     WorkflowError,
+    _capture_telemetry,
+    _read_input_sequence,
+    build_model,
+    compare_telemetry,
     linearize_model,
     load_deployable_plant,
     main,
+    model_artifacts_dir,
     render_firmware_config,
     render_model_header,
     simulate_plant,
@@ -25,7 +32,6 @@ from pycircuits_sim.hardware.telemetry import (
     encode_input_command,
     parse_telemetry_line,
 )
-
 
 MODEL_TEXT = """\
 model DeployablePlant
@@ -181,6 +187,65 @@ class FirmwareGenerationTests(unittest.TestCase):
             self.assertEqual(result, 0)
             self.assertTrue((source / "plant_model.h").is_file())
             self.assertTrue((source / "firmware_config.h").is_file())
+            self.assertTrue((source / "main.cpp").is_file())
+            self.assertTrue((project / "platformio.ini").is_file())
+            self.assertFalse((project / ".pio").exists())
+
+    def test_default_deploy_builds_in_per_model_artifacts_folder(self):
+        with tempfile.TemporaryDirectory() as temp_dir:
+            root = Path(temp_dir)
+            model_path = root / "plant.mo"
+            model_path.write_text(MODEL_TEXT, encoding="utf-8")
+            output_root = root / "outputs" / "modelica"
+
+            with patch(
+                "OpenModelicaFiles.modelica_workflow.MODEL_ARTIFACTS_ROOT",
+                output_root,
+            ):
+                result = main([
+                    "deploy",
+                    "--model",
+                    str(model_path),
+                    "--prepare-only",
+                ])
+                artifacts_dir = model_artifacts_dir(model_path)
+
+            self.assertEqual(result, 0)
+            self.assertTrue(
+                (artifacts_dir / "firmware" / "src" / "plant_model.h").is_file()
+            )
+            self.assertTrue(
+                (artifacts_dir / "firmware" / "src" / "main.cpp").is_file()
+            )
+            self.assertTrue(
+                (artifacts_dir / "firmware" / "platformio.ini").is_file()
+            )
+            self.assertNotEqual(artifacts_dir / "firmware", Path(__file__).parent)
+
+    def test_build_model_keeps_openmodelica_outputs_in_per_run_directory(self):
+        with tempfile.TemporaryDirectory() as temp_dir:
+            root = Path(temp_dir)
+            model_path = root / "plant.mo"
+            model_path.write_text("model Plant end Plant;", encoding="utf-8")
+            artifacts_dir = root / "per-plant"
+
+            def fake_run(command, *, cwd, **kwargs):
+                (Path(cwd) / "Plant.c").write_text("/* generated */", encoding="utf-8")
+                return SimpleNamespace(returncode=0, stdout="built", stderr="")
+
+            with (
+                patch("OpenModelicaFiles.modelica_workflow.shutil.which", return_value="/usr/bin/omc"),
+                patch("OpenModelicaFiles.modelica_workflow.subprocess.run", side_effect=fake_run),
+            ):
+                run_dir = build_model(
+                    model_path,
+                    model_class="Plant",
+                    artifacts_dir=artifacts_dir,
+                )
+
+            self.assertTrue(run_dir.is_relative_to(artifacts_dir))
+            self.assertTrue((run_dir / "build.mos").is_file())
+            self.assertTrue((run_dir / "Plant.c").is_file())
 
     def test_simulate_writes_state_and_output_columns(self):
         with tempfile.TemporaryDirectory() as temp_dir:
@@ -226,10 +291,15 @@ class FirmwareGenerationTests(unittest.TestCase):
                     source,
                     model_class="GraphicalPlant",
                     output_path=output,
+                    artifacts_dir=root / "omc-artifacts",
                 )
 
             self.assertEqual(result, output)
             self.assertEqual(output.read_text(encoding="utf-8"), MODEL_TEXT)
+            run_dirs = list((root / "omc-artifacts" / "openmodelica" / "linearize-runs").iterdir())
+            self.assertEqual(len(run_dirs), 1)
+            self.assertTrue((run_dirs[0] / "linearize.mos").is_file())
+            self.assertTrue((run_dirs[0] / "GraphicalPlant_linearized_model.mo").is_file())
 
 
 class TelemetryProtocolTests(unittest.TestCase):
@@ -254,6 +324,153 @@ class TelemetryProtocolTests(unittest.TestCase):
             )
         with self.assertRaisesRegex(ValueError, "finite"):
             encode_input_command(float("nan"))
+
+    def test_validates_input_acknowledgement(self):
+        message = parse_telemetry_line(
+            b'{"type":"input_ack","timestamp_us":1234,"value":0.5}\n'
+        )
+        self.assertEqual(message["value"], 0.5)
+        with self.assertRaisesRegex(ValueError, "acknowledgement"):
+            parse_telemetry_line(
+                b'{"type":"input_ack","timestamp_us":1,"value":NaN}\n'
+            )
+        with self.assertRaisesRegex(ValueError, "uint32"):
+            parse_telemetry_line(
+                b'{"type":"input_ack","timestamp_us":4294967296,"value":1}\n'
+            )
+
+    def test_reads_strictly_increasing_input_sequence(self):
+        with tempfile.TemporaryDirectory() as temp_dir:
+            path = Path(temp_dir) / "sequence.json"
+            path.write_text(
+                '[{"time_s":0,"value":0},{"time_s":1,"value":1}]',
+                encoding="utf-8",
+            )
+            self.assertEqual(_read_input_sequence(path), [(0.0, 0.0), (1.0, 1.0)])
+
+            path.write_text(
+                '[{"time_s":0,"value":0},{"time_s":0,"value":1}]',
+                encoding="utf-8",
+            )
+            with self.assertRaisesRegex(WorkflowError, "strictly increasing"):
+                _read_input_sequence(path)
+
+    def test_replays_saved_telemetry_and_writes_comparison_artifacts(self):
+        project_root = Path(__file__).resolve().parents[1]
+        model = project_root / "OpenModelicaFiles" / "esp32_demo.mo"
+        capture = project_root / "examples" / "hil_demo_telemetry.jsonl"
+        with tempfile.TemporaryDirectory() as temp_dir:
+            output_dir = Path(temp_dir) / "comparison"
+            result = main([
+                "hil-compare",
+                "--model",
+                str(model),
+                "--telemetry-file",
+                str(capture),
+                "--output-dir",
+                str(output_dir),
+                "--expected-input",
+                "1",
+            ])
+
+            self.assertEqual(result, 0)
+            for name in ("telemetry.jsonl", "comparison.csv", "comparison.png", "summary.json"):
+                self.assertTrue((output_dir / name).is_file())
+            summary = json.loads(
+                (output_dir / "summary.json").read_text(encoding="utf-8")
+            )
+            self.assertFalse(summary["hardware_validated"])
+            self.assertEqual(summary["sample_count"], 4)
+            self.assertLess(summary["output_max_abs_error"], 1e-5)
+
+    def test_replays_acknowledged_virtual_input_sequence(self):
+        plant = StateSpacePlant(
+            A=np.array([[-1.0]]),
+            B=np.array([[1.0]]),
+            C=np.array([[1.0]]),
+            D=np.array([[0.0]]),
+            initial_state=np.array([0.0]),
+        )
+        messages = [
+            {"type": "telemetry", "timestamp_us": 100_000, "input": 0.0,
+             "output": 0.0, "mode": "virtual", "states": [0.0]},
+            {"type": "telemetry", "timestamp_us": 200_000, "input": 0.0,
+             "output": 0.0, "mode": "virtual", "states": [0.0]},
+            {"type": "input_ack", "timestamp_us": 250_000, "value": 1.0},
+            {
+                "type": "telemetry",
+                "timestamp_us": 300_000,
+                "input": 1.0,
+                "output": 1.0 - np.exp(-0.05),
+                "mode": "virtual",
+                "states": [1.0 - np.exp(-0.05)],
+            },
+            {
+                "type": "telemetry",
+                "timestamp_us": 400_000,
+                "input": 1.0,
+                "output": 1.0 - np.exp(-0.15),
+                "mode": "virtual",
+                "states": [1.0 - np.exp(-0.15)],
+            },
+        ]
+
+        result = compare_telemetry(plant, messages, sample_period=0.001)
+        self.assertEqual(result["input_event_count"], 1)
+        self.assertLess(result["output_max_abs_error"], 1e-6)
+
+    def test_rejects_input_changes_without_matching_acknowledgements(self):
+        plant = StateSpacePlant(
+            A=np.array([[-1.0]]),
+            B=np.array([[1.0]]),
+            C=np.array([[1.0]]),
+            D=np.array([[0.0]]),
+            initial_state=np.array([0.0]),
+        )
+        messages = [
+            {"type": "telemetry", "timestamp_us": 100_000, "input": 0.0,
+             "output": 0.0, "mode": "virtual", "states": [0.0]},
+            {"type": "telemetry", "timestamp_us": 200_000, "input": 1.0,
+             "output": 0.0, "mode": "virtual", "states": [0.0]},
+        ]
+        with self.assertRaisesRegex(WorkflowError, "acknowledged"):
+            compare_telemetry(plant, messages, sample_period=0.001)
+
+    def test_captures_serial_input_acknowledgement_with_mock_runner(self):
+        class FakeRunner:
+            def __init__(self, *, port, baudrate, on_message):
+                self.on_message = on_message
+
+            def start(self):
+                self.on_message(
+                    {"type": "telemetry", "timestamp_us": 100_000, "input": 0.0,
+                     "output": 0.0, "mode": "virtual", "states": [0.0]}
+                )
+
+            def send_input(self, value):
+                self.on_message(
+                    {"type": "input_ack", "timestamp_us": 150_000, "value": value}
+                )
+                self.on_message(
+                    {"type": "telemetry", "timestamp_us": 200_000, "input": value,
+                     "output": 0.0, "mode": "virtual", "states": [0.0]}
+                )
+
+            def stop(self):
+                pass
+
+        with patch("pycircuits_sim.hardware.HILRunner", FakeRunner):
+            received = _capture_telemetry(
+                port="mock",
+                baudrate=115200,
+                duration=0.1,
+                input_sequence=[(0.0, 1.0)],
+            )
+
+        self.assertIn(
+            {"type": "input_ack", "timestamp_us": 150_000, "value": 1.0},
+            received,
+        )
 
 
 if __name__ == "__main__":
